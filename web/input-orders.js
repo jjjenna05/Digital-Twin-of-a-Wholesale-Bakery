@@ -795,6 +795,48 @@ saveForm.addEventListener("submit", async function (event) {
   saveDialog.close();
 });
 
+// ---------- clear all ----------
+//deletes scenario.json on the server and every saved input in this browser,
+//then starts again from data/scenario.sample.json
+const clearDialog = document.getElementById("clear-inputs-dialog");
+document.getElementById("clear-inputs").addEventListener("click", function () {
+  saveButtonError.textContent = "";
+  clearDialog.showModal();
+});
+document.getElementById("cancel-clear-inputs").addEventListener("click", function () {
+  clearDialog.close();
+});
+document.getElementById("confirm-clear-inputs").addEventListener("click", async function () {
+  let response;
+  try {
+    response = await fetch("/api/scenario", { method: "DELETE" });
+  } catch (e) {
+    response = null;
+  }
+  if (response !== null && response.status === 401) {
+    window.location.href = "login.html";
+    return;
+  }
+  if (response === null || response.ok === false) {
+    clearDialog.close();
+    saveButtonError.textContent = "Could not clear, try again!";
+    return;
+  }
+  try {
+    localStorage.removeItem(SAVED_KEY);
+    localStorage.removeItem(CURRENT_KEY);
+  } catch (e) {
+    //storage blocked, nothing was kept there
+  }
+  savedInputs = [];
+  currentIndex = null;
+  inputs = (await loadSampleInputs()) || newInputs();
+  keepCurrent();
+  showAll();
+  showSaved();
+  clearDialog.close();
+});
+
 //load saved inputs into every tab when picked from the header dropdown
 inputsPick.addEventListener("change", function () {
   currentIndex = Number(inputsPick.value);

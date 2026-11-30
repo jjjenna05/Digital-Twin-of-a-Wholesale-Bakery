@@ -18,6 +18,7 @@
         #saved-row tr:not(.empty-row) td:nth-child(1) { width: 20%; }
         #saved-row tr:not(.empty-row) td:nth-child(2) { width: 65%; max-width: 0; line-height: 1.5; }
         #saved-row tr:not(.empty-row) td:nth-child(3) { width: 15%; }
+        .saved-buttons { display: flex; flex-wrap: wrap; gap: 12px; }
     </style>
 </head>
 <body>
@@ -263,8 +264,19 @@
 
       <!-- SAVED INPUTS -->
       <section id="saved-tab" hidden>
-         <button type="button" id="save-inputs" class="primary save-config">Save current inputs</button>
+         <div class="saved-buttons">
+            <button type="button" id="save-inputs" class="primary save-config">Save current inputs</button>
+            <button type="button" id="clear-inputs" class="secondary save-config">Clear all</button>
+         </div>
          <p class="error" id="save-inputs-button-error"></p>
+         <dialog id="clear-inputs-dialog" class="dialog">
+            <h2>Clear all saved inputs?</h2>
+            <p>This deletes every saved input and your saved scenario.json, then starts again from the sample orders.</p>
+            <div class="dialog-buttons">
+               <button type="button" id="cancel-clear-inputs" class="secondary">Cancel</button>
+               <button type="button" id="confirm-clear-inputs" class="delete">Clear all</button>
+            </div>
+         </dialog>
          <table class="list">
             <thead>
                <tr>

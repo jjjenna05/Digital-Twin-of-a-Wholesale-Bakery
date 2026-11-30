@@ -361,6 +361,17 @@ def save_scenario():
     write_json_atomic(user_dir(session["user_id"]) / "scenario.json", scenario)
     return jsonify({"name": scenario["name"]})
 
+#delete this user's saved Orders (data/user_data/<userID>/scenario.json),
+#so the Run page goes back to the sample Orders
+@app.route("/api/scenario", methods=["DELETE"])
+@login_required
+def clear_scenario():
+    path = user_dir(session["user_id"]) / "scenario.json"
+    existed = path.exists()
+    if existed:
+        path.unlink()
+    return jsonify({"deleted": existed})
+
 #this user's saved runs, newest first, without the event log (the dashboard uses it)
 @app.route("/api/runs")
 @login_required
