@@ -34,6 +34,33 @@ let deletingIndex = null;
 //index of the saved config the dropdown is showing, null if none
 let currentIndex = null;
 
+//save to flask, returns an error message or null when saved
+async function saveToServer(url, data) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  } catch (e) {
+    return "Could not reach the server, try again!";
+  }
+  if (response.status === 401) {
+    window.location.href = "login.html";
+    return "Please log in again.";
+  }
+  if (response.ok === false) {
+    try {
+      const body = await response.json();
+      return body.error.message;
+    } catch (e) {
+      return "Could not save, try again!";
+    }
+  }
+  return null;
+}
+
 //build the table and the dropdown from savedConfigs
 function showSavedConfigs() {
   preferencesRow.innerHTML = "";
@@ -87,7 +114,9 @@ saveConfigButton.addEventListener("click", function () {
   saveConfigButtonError.textContent = "";
   //same data as a saved config, no need to save it again
   for (let i = 0; i < savedConfigs.length; i++) {
-    if (JSON.stringify(savedConfigs[i].data) === JSON.stringify(config)) {
+    //the saved copy has its own name and description, compare the rest
+    const savedCopy = Object.assign({}, savedConfigs[i].data, { name: config.name, description: config.description });
+    if (JSON.stringify(savedCopy) === JSON.stringify(config)) {
       saveConfigButtonError.textContent = "Already saved as " + savedConfigs[i].name + "!";
       return;
     }
@@ -119,8 +148,8 @@ cancelSaveConfig.addEventListener("click", function () {
   saveConfigDialog.close();
 });
 
-//save 
-saveConfigForm.addEventListener("submit", function (event) {
+//save to data/user_data/<userID>/config.json through flask
+saveConfigForm.addEventListener("submit", async function (event) {
   event.preventDefault();
   //get the saved name and description
   const nameBox = saveConfigForm.elements.name;
@@ -140,19 +169,29 @@ saveConfigForm.addEventListener("submit", function (event) {
       return;
     }
   }
+  //later edit shouldnt change the save one, use copy
+  //edit only changes the name and description, not the saved data
+  let data;
   if (editingIndex === null) {
-    //later edit shouldnt change the save one, use copy
-    savedConfigs.push({
-      name: name,
-      description: description,
-      //get full copy
-      data: structuredClone(config),
-    });
+    data = structuredClone(config);
+  } else {
+    data = structuredClone(savedConfigs[editingIndex].data);
+  }
+  data.name = name;
+  data.description = description;
+  //keep the dialog open if flask could not save it
+  const error = await saveToServer("/api/config", data);
+  if (error !== null) {
+    saveConfigError.textContent = error;
+    return;
+  }
+  if (editingIndex === null) {
+    savedConfigs.push({ name: name, description: description, data: data });
     currentIndex = savedConfigs.length - 1;
   } else {
-    //edit only changes the name and description, not the saved data
     savedConfigs[editingIndex].name = name;
     savedConfigs[editingIndex].description = description;
+    savedConfigs[editingIndex].data = data;
   }
   showSavedConfigs();
   saveConfigDialog.close();

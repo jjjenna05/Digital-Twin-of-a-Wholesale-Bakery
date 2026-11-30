@@ -225,3 +225,6 @@ __marimo__/
 
 #simulation runs never commit
 data/runs/
+
+#per-user saved data never commit
+data/user_data/

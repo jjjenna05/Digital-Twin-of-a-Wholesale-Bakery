@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import tempfile
 from functools import wraps
 from datetime import datetime
 from pathlib import Path
@@ -14,7 +15,7 @@ load_dotenv()
 STATIC_DIR = Path(__file__).parent.parent / "web"
 DATA_DIR = Path(__file__).parent.parent / "data"
 USERS_FILE = DATA_DIR / "users.json"
-RUNS_DIR = DATA_DIR / "runs"
+USER_DATA_DIR = DATA_DIR / "user_data"    # one folder per login: data/user_data/<userID>/
 
 app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="")
 app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
@@ -93,11 +94,13 @@ def me():
         abort(401, description="You must be logged in.")
     return jsonify({"user": {"userID": str(user["userID"]), "name": user["name"]}})
 
-#send config data to config page
+#send config data to config page (the user's own config, or the sample)
 @app.route("/api/config")
 @login_required
 def get_config():
-    return send_from_directory(DATA_DIR, "config.sample.json")
+    response = jsonify(load_config(session["user_id"]))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 
@@ -107,19 +110,87 @@ def read_json(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
-#saved Orders: scenario.json, or the sample if it does not exist yet
-def load_scenario():
-    path = DATA_DIR / "scenario.json"
-    if not path.exists():
-        path = DATA_DIR / "scenario.sample.json"
-    return read_json(path)
+#this login's own folder: data/user_data/<userID>/
+#only an 8-digit ID that is in users.json is accepted, so the path can never leave data/user_data.
+#reading never creates the folder; code that saves makes it (mkdir) the first time it writes.
+def user_dir(user_id):
+    user_id = str(user_id)
+    if not re.fullmatch(r"[0-9]{8}", user_id):
+        abort(400, description="Invalid user ID.")
+    if find_user(user_id) is None:
+        abort(401, description="Invalid user ID.")
+    return USER_DATA_DIR / user_id
 
-def load_config():
-    return read_json(DATA_DIR / "config.sample.json")
+#the user's own file if they saved one, otherwise the shared sample
+def user_file_or_sample(user_id, file_name, sample_name):
+    path = user_dir(user_id) / file_name
+    if not path.exists():
+        path = DATA_DIR / sample_name
+    return path
+
+#saved Orders: data/user_data/<userID>/scenario.json, or the sample if it does not exist yet
+def load_scenario(user_id):
+    return read_json(user_file_or_sample(user_id, "scenario.json", "scenario.sample.json"))
+
+#configuration: data/user_data/<userID>/config.json, or the sample if it does not exist yet
+def load_config(user_id):
+    return read_json(user_file_or_sample(user_id, "config.json", "config.sample.json"))
+
+#write JSON to a temp file next to the target, then rename it over the target.
+#a crash in the middle leaves the old file as it was, never a half-written one
+def write_json_atomic(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())       # make sure the bytes are on disk before the rename
+        os.replace(tmp_name, path)     # the rename is all-or-nothing
+    except BaseException:
+        try:
+            os.remove(tmp_name)
+        except OSError:
+            pass
+        raise
+
+#check the parts of a configuration the engine needs
+def check_config(config):
+    if not isinstance(config, dict):
+        abort(400, description="Bakery configuration is required.")
+    for field in ["units", "steps", "roles", "equipment", "recipes"]:
+        if field not in config:
+            abort(400, description="Missing configuration field: " + field)
+        if not isinstance(config[field], list):
+            abort(400, description="Configuration field must be a list: " + field)
+
+#check the parts of a scenario (saved Orders) the engine needs
+def check_scenario(scenario):
+    if not isinstance(scenario, dict):
+        abort(400, description="Scenario is required.")
+    for field in ["name", "startClock", "orders", "staff", "equipment"]:
+        if field not in scenario:
+            abort(400, description="Missing scenario field: " + field)
+    for field in ["orders", "staff", "equipment"]:
+        if not isinstance(scenario[field], list):
+            abort(400, description="Scenario field must be a list: " + field)
+    for field in ["name", "startClock"]:
+        if not isinstance(scenario[field], str):
+            abort(400, description="Scenario field must be a string: " + field)
+
+#a saved file needs a name, the Run page picks it by name
+def check_name(data, what):
+    if not isinstance(data.get("name"), str) or not data["name"].strip():
+        abort(400, description=what + " name is required.")
+    data["name"] = data["name"].strip()
 
 #engine's answer for this config and scenario
 def run_engine(scenario, config):
     return run_night(config, scenario, include_summary=True)
+
+#this user's saved runs: data/user_data/<userID>/runs/
+def user_runs_dir(user_id):
+    return user_dir(user_id) / "runs"
 
 #Saves Name
 def run_file_name(name):
@@ -132,15 +203,57 @@ def run_file_name(name):
 @app.route("/api/scenarios")
 @login_required
 def list_scenarios():
-    return jsonify([load_scenario()["name"]])
+    return jsonify([load_scenario(session["user_id"])["name"]])
 
 #names of the saved configurations (only one for now)
 @app.route("/api/configs")
 @login_required
 def list_configs():
-    return jsonify([load_config()["name"]])
+    return jsonify([load_config(session["user_id"])["name"]])
 
-#run a simulation and save it as data/runs/<name>.json
+#save this user's configuration as data/user_data/<userID>/config.json
+@app.route("/api/config", methods=["PUT"])
+@login_required
+def save_config():
+    config = request.get_json(silent=True)
+    check_config(config)
+    check_name(config, "Configuration")
+    write_json_atomic(user_dir(session["user_id"]) / "config.json", config)
+    return jsonify({"name": config["name"]})
+
+#save this user's Orders as data/user_data/<userID>/scenario.json
+@app.route("/api/scenario", methods=["PUT"])
+@login_required
+def save_scenario():
+    scenario = request.get_json(silent=True)
+    check_scenario(scenario)
+    check_name(scenario, "Saved Orders")
+    write_json_atomic(user_dir(session["user_id"]) / "scenario.json", scenario)
+    return jsonify({"name": scenario["name"]})
+
+#this user's saved runs, newest first, without the event log (the dashboard uses it)
+@app.route("/api/runs")
+@login_required
+def list_runs():
+    runs = []
+    folder = user_runs_dir(session["user_id"])
+    if folder.exists():
+        for path in folder.glob("*.json"):
+            try:
+                run = read_json(path)
+            except (OSError, ValueError):
+                app.logger.warning("Skipping unreadable run file %s", path)
+                continue
+            item = {"name": run.get("name", path.stem), "ranAt": run.get("ranAt", "")}
+            if run.get("description"):
+                item["description"] = run["description"]
+            runs.append(item)
+    runs.sort(key=lambda r: (r["ranAt"], r["name"]), reverse=True)
+    response = jsonify(runs)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+#run a simulation and save it as data/user_data/<userID>/runs/<name>.json
 @app.route("/api/runs", methods=["POST"])
 @login_required
 def create_run():
@@ -148,14 +261,16 @@ def create_run():
     name = str(data.get("name", "")).strip()
     scenario_name = str(data.get("scenario", "")).strip()
     config_name = str(data.get("config", "")).strip()
+    description = str(data.get("description") or "").strip()
     if not name:
         abort(400, description="Run name is required.")
     file_name = run_file_name(name)
 
-    scenario = load_scenario()
+    user_id = session["user_id"]
+    scenario = load_scenario(user_id)
     if scenario_name != scenario["name"]:
         abort(404, description="Saved Orders not found.")
-    config = load_config()
+    config = load_config(user_id)
     if config_name != config["name"]:
         abort(404, description="Configuration not found.")
 
@@ -163,6 +278,7 @@ def create_run():
     run = {
         "name": name,
         "ranAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "description": description,
         "scenario": scenario,
         "config": config,
         "startClock": result["startClock"],
@@ -170,19 +286,18 @@ def create_run():
         "summary": result["summary"],
     }
 
-    RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    with open(RUNS_DIR / file_name, "w", encoding="utf-8") as f:   # same name replaces the old run
-        json.dump(run, f, indent=2)
+    write_json_atomic(user_runs_dir(user_id) / file_name, run)   # same name replaces this user's old run
     return jsonify({"name": name, "file": file_name}), 201
 
-#send one saved run (the Results page uses it)
+#send one of this user's saved runs (the Results page uses it), another user's run is a 404
 @app.route("/api/runs/<path:name>")
 @login_required
 def get_run(name):
     file_name = run_file_name(name)
-    if not (RUNS_DIR / file_name).exists():
+    folder = user_runs_dir(session["user_id"])
+    if not (folder / file_name).exists():
         abort(404, description="Run not found.")
-    response = send_from_directory(RUNS_DIR, file_name)
+    response = send_from_directory(folder, file_name)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -197,33 +312,8 @@ def simulate():
 
     config = data.get("config")
     scenario = data.get("scenario")
-
-    if not isinstance(config, dict):
-        abort(400, description="Bakery configuration is required.")
-
-    if not isinstance(scenario, dict):
-        abort(400, description="Scenario is required.")
-
-    #check required configuration fields
-    for field in ["units", "steps", "roles", "equipment", "recipes"]:
-        if field not in config:
-            abort(400, description="Missing configuration field: " + field)
-        if not isinstance(config[field], list):
-            abort(400, description="Configuration field must be a list: " + field)
-
-    #check required scenario fields
-    for field in ["name", "startClock", "orders", "staff", "equipment"]:
-        if field not in scenario:
-            abort(400, description="Missing scenario field: " + field)
-
-    #check scenario field types
-    for field in ["orders", "staff", "equipment"]:
-        if not isinstance(scenario[field], list):
-            abort(400, description="Scenario field must be a list: " + field)
-
-    for field in ["name", "startClock"]:
-        if not isinstance(scenario[field], str):
-            abort(400, description="Scenario field must be a string: " + field)
+    check_config(config)
+    check_scenario(scenario)
 
     #run the simulation using the engine
     try:
