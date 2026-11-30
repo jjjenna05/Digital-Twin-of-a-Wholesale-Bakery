@@ -50,8 +50,34 @@
     margin: 0 0 20px;
 }
 
-.lastRun p {
+.lastRunMessage {
     color: #666666;
+}
+
+.lastRunList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.lastRunItem {
+    padding: 16px 0;
+    border-bottom: 1px solid #dddddd;
+}
+
+.lastRunItem:first-child {
+    padding-top: 0;
+}
+
+.lastRunName {
+    color: var(--dark);
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.lastRunDescription {
+    color: #666666;
+    margin: 6px 0 0;
 }
 
 @media (max-width: 720px) {
