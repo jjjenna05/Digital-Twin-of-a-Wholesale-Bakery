@@ -7,9 +7,42 @@ import { startRecipesTab } from "./config-recipes.js";
 import { startLayoutTab } from "./config-layout.js";
 
 let config = null;
-//get data from async cal
+//get data from async cal, then load the saved list from flask
 export function startPreferencesTab(data) {
   config = data;
+  loadSavedConfigs();
+}
+
+//saved configurations live on the server (data/user_data/<userID>/configs/),
+//so they are still listed after leaving the page or logging out
+async function loadSavedConfigs() {
+  let list;
+  try {
+    const response = await fetch("/api/saved-configs", { cache: "no-store" });
+    if (response.status === 401) {
+      window.location.href = "login.html";
+      return;
+    }
+    if (response.ok === false) {
+      throw new Error();
+    }
+    list = await response.json();
+  } catch (e) {
+    saveConfigButtonError.textContent = "Could not load saved configurations, try again!";
+    return;
+  }
+  savedConfigs.length = 0;
+  for (let i = 0; i < list.length; i++) {
+    savedConfigs.push({ name: list[i].name, description: list[i].description || "", data: list[i] });
+  }
+  //the dropdown shows the config the tabs were loaded with, if it is saved
+  currentIndex = null;
+  for (let i = 0; i < savedConfigs.length; i++) {
+    if (config && savedConfigs[i].name === config.name) {
+      currentIndex = i;
+    }
+  }
+  showSavedConfigs();
 }
 
 const saveConfigButton = document.getElementById("save-config");
@@ -35,14 +68,15 @@ let deletingIndex = null;
 let currentIndex = null;
 
 //save to flask, returns an error message or null when saved
-async function saveToServer(url, data) {
+async function saveToServer(url, data, method = "PUT") {
   let response;
   try {
-    response = await fetch(url, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
+    const options = { method: method };
+    if (data !== undefined) {
+      options.headers = { "Content-Type": "application/json" };
+      options.body = JSON.stringify(data);
+    }
+    response = await fetch(url, options);
   } catch (e) {
     return "Could not reach the server, try again!";
   }
@@ -108,6 +142,24 @@ function showSavedConfigs() {
   }
 }
 
+//JSON with the keys of every object sorted, so key order doesnt matter
+//(flask sends saved configs back with their keys in a different order)
+function sortedJson(value) {
+  if (Array.isArray(value)) {
+    return "[" + value.map(sortedJson).join(",") + "]";
+  }
+  if (value !== null && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map(function (key) {
+      return JSON.stringify(key) + ":" + sortedJson(value[key]);
+    }).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
+function sameData(a, b) {
+  return sortedJson(a) === sortedJson(b);
+}
+
 //open the dialog with an empty name box
 saveConfigButton.addEventListener("click", function () {
   //clear error
@@ -116,7 +168,7 @@ saveConfigButton.addEventListener("click", function () {
   for (let i = 0; i < savedConfigs.length; i++) {
     //the saved copy has its own name and description, compare the rest
     const savedCopy = Object.assign({}, savedConfigs[i].data, { name: config.name, description: config.description });
-    if (JSON.stringify(savedCopy) === JSON.stringify(config)) {
+    if (sameData(savedCopy, config)) {
       saveConfigButtonError.textContent = "Already saved as " + savedConfigs[i].name + "!";
       return;
     }
@@ -179,8 +231,18 @@ saveConfigForm.addEventListener("submit", async function (event) {
   }
   data.name = name;
   data.description = description;
+  //add it to (or change it in) the saved list on the server
+  let error;
+  if (editingIndex === null) {
+    error = await saveToServer("/api/saved-configs", data, "POST");
+  } else {
+    error = await saveToServer("/api/saved-configs/" + encodeURIComponent(savedConfigs[editingIndex].name), data);
+  }
+  //also make it the current config (the Run page uses it)
+  if (error === null) {
+    error = await saveToServer("/api/config", data);
+  }
   //keep the dialog open if flask could not save it
-  const error = await saveToServer("/api/config", data);
   if (error !== null) {
     saveConfigError.textContent = error;
     return;
@@ -210,7 +272,13 @@ cancelConfigDelete.addEventListener("click", function () {
 });
 
 //delete
-confirmConfigDelete.addEventListener("click", function () {
+confirmConfigDelete.addEventListener("click", async function () {
+  const error = await saveToServer("/api/saved-configs/" + encodeURIComponent(savedConfigs[deletingIndex].name), undefined, "DELETE");
+  if (error !== null) {
+    saveConfigButtonError.textContent = error;
+    deleteConfigDialog.close();
+    return;
+  }
   savedConfigs.splice(deletingIndex, 1);
   //keep the dropdown pointing at the same config after the indexes shift
   if (currentIndex === deletingIndex) {

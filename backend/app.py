@@ -244,6 +244,89 @@ def save_config():
     write_json_atomic(user_dir(session["user_id"]) / "config.json", config)
     return jsonify({"name": config["name"]})
 
+#---------- Saved Configurations tab ----------
+#every saved configuration is kept as data/user_data/<userID>/configs/<name>.json,
+#so the list is still there after leaving the page or logging out
+
+def user_configs_dir(user_id):
+    return user_dir(user_id) / "configs"
+
+def config_file_name(name):
+    slug = run_slug(name)
+    if not slug:
+        abort(400, description="Configuration name needs at least one letter or number.")
+    return slug + ".json"
+
+#this user's saved configurations, oldest first (the order they were saved in)
+def read_saved_configs(user_id):
+    folder = user_configs_dir(user_id)
+    if not folder.exists():
+        #configs saved before this list existed: show the user's config.json
+        old_save = user_dir(user_id) / "config.json"
+        if old_save.exists():
+            config = read_json(old_save)
+            if isinstance(config.get("name"), str) and config["name"].strip():
+                write_json_atomic(folder / config_file_name(config["name"]), config)
+    configs = []
+    if folder.exists():
+        paths = sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime)
+        for path in paths:
+            try:
+                configs.append(read_json(path))
+            except (OSError, ValueError):
+                app.logger.warning("Skipping unreadable config file %s", path)
+    return configs
+
+@app.route("/api/saved-configs")
+@login_required
+def list_saved_configs():
+    response = jsonify(read_saved_configs(session["user_id"]))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+#add a new saved configuration, a name already in the list is refused
+@app.route("/api/saved-configs", methods=["POST"])
+@login_required
+def add_saved_config():
+    config = request.get_json(silent=True)
+    check_config(config)
+    check_name(config, "Configuration")
+    path = user_configs_dir(session["user_id"]) / config_file_name(config["name"])
+    if path.exists():
+        abort(409, description="That name is already used!")
+    write_json_atomic(path, config)
+    return jsonify({"name": config["name"]}), 201
+
+#change a saved configuration (Edit can rename it)
+@app.route("/api/saved-configs/<path:name>", methods=["PUT"])
+@login_required
+def update_saved_config(name):
+    config = request.get_json(silent=True)
+    check_config(config)
+    check_name(config, "Configuration")
+    folder = user_configs_dir(session["user_id"])
+    old_path = folder / config_file_name(name)
+    if not old_path.exists():
+        abort(404, description="Saved configuration not found.")
+    new_path = folder / config_file_name(config["name"])
+    if new_path != old_path and new_path.exists():
+        abort(409, description="That name is already used!")
+    saved_at = old_path.stat().st_mtime
+    write_json_atomic(new_path, config)
+    os.utime(new_path, (saved_at, saved_at))   #keep its place in the list
+    if new_path != old_path:
+        old_path.unlink()
+    return jsonify({"name": config["name"]})
+
+@app.route("/api/saved-configs/<path:name>", methods=["DELETE"])
+@login_required
+def delete_saved_config(name):
+    path = user_configs_dir(session["user_id"]) / config_file_name(name)
+    if not path.exists():
+        abort(404, description="Saved configuration not found.")
+    path.unlink()
+    return jsonify({"deleted": name})
+
 #save this user's Orders as data/user_data/<userID>/scenario.json
 @app.route("/api/scenario", methods=["PUT"])
 @login_required
