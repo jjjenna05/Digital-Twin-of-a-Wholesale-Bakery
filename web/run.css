@@ -2,20 +2,31 @@
 .runPage {
     padding: 36px 80px;
 }
-.runPage .back {
-    font-size: 14px;
-    color: var(--dark);
-    text-decoration: none;
-}
 .runPage h1 {
     margin: 12px 0 32px;
 }
 .runForm {
-    max-width: 480px;
-    font-size: 14px;
+    max-width: 640px;
+    margin: 0 auto;
+    font-size: 18px;
 }
 .runForm .field {
-    margin-bottom: 24px;
+    margin-bottom: 28px;
+}
+.runForm .field label {
+    gap: 8px;
+}
+.runForm .field input,
+.runForm .field select {
+    height: 52px;
+    padding: 0 16px;
+    font-size: 18px;
+}
+.runForm .field select {
+    padding-right: 40px;
+}
+.runForm .hint {
+    font-size: 15px;
 }
 /* grey hint text inside the empty Name box */
 .runForm input::placeholder {
@@ -30,12 +41,12 @@
 .runButtons button,
 .runButtons a,
 .loadingBox button {
-    height: 41px;
-    padding: 0 20px;
+    height: 48px;
+    padding: 0 24px;
     border: 0;
     border-radius: 8px;
     font-family: inherit;
-    font-size: 14px;
+    font-size: 16px;
     cursor: pointer;
     box-sizing: border-box;
 }
