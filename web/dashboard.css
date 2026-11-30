@@ -50,6 +50,38 @@
     margin: 0 0 20px;
 }
 
+.lastRunHead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.lastRunHead h2 {
+    margin: 0;
+}
+
+.clearRuns {
+    padding: 8px 14px;
+    border: 1px solid #dddddd;
+    border-radius: 9px;
+    background-color: white;
+    color: var(--dark);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.clearRuns:hover {
+    background-color: #f2f2f2;
+}
+
+.clearRuns[hidden] {
+    display: none;
+}
+
 .lastRunMessage {
     color: #666666;
 }

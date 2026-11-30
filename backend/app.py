@@ -8,7 +8,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, abort, session, redirect, send_from_directory
 from backend.errors import register_error_handlers
-from engine.engine import run_night, ConfigError
+# the engine is imported inside /api/simulate only, so the rest of the app
+# (which runs on mock data for now) still works if the engine cannot load
 
 load_dotenv()
 
@@ -184,17 +185,39 @@ def check_name(data, what):
         abort(400, description=what + " name is required.")
     data["name"] = data["name"].strip()
 
-#engine's answer for this config and scenario
+#MOCK DATA: the simulation engine is not finished yet, so every run uses
+#data/eventlog.sample.json as its result. When the engine is ready, swap back to:
+#    from engine.engine import run_night
+#    return run_night(config, scenario, include_summary=True)
 def run_engine(scenario, config):
-    return run_night(config, scenario, include_summary=True)
+    return read_json(DATA_DIR / "eventlog.sample.json")
+
+SAMPLE_RUN = "sample"  #reserved name: GET /api/runs/sample shows the mock run
+
+#a run built from the mock event log (SimReport.html with no ?run uses it)
+def sample_run(user_id):
+    result = read_json(DATA_DIR / "eventlog.sample.json")
+    return {
+        "name": "Sample run",
+        "ranAt": "",
+        "description": "",
+        "scenario": load_scenario(user_id),
+        "config": load_config(user_id),
+        "startClock": result["startClock"],
+        "rows": result["rows"],
+        "summary": result["summary"],
+    }
 
 #this user's saved runs: data/user_data/<userID>/runs/
 def user_runs_dir(user_id):
     return user_dir(user_id) / "runs"
 
 #Saves Name
+def run_slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
 def run_file_name(name):
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    slug = run_slug(name)
     if not slug:
         abort(400, description="Run name needs at least one letter or number.")
     return slug + ".json"
@@ -244,7 +267,13 @@ def list_runs():
             except (OSError, ValueError):
                 app.logger.warning("Skipping unreadable run file %s", path)
                 continue
-            item = {"name": run.get("name", path.stem), "ranAt": run.get("ranAt", "")}
+            item = {
+                "id": path.stem,
+                "name": run.get("name", path.stem),
+                "ranAt": run.get("ranAt", ""),
+                "orderName": (run.get("scenario") or {}).get("name", ""),
+                "configName": (run.get("config") or {}).get("name", ""),
+            }
             if run.get("description"):
                 item["description"] = run["description"]
             runs.append(item)
@@ -252,6 +281,27 @@ def list_runs():
     response = jsonify(runs)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+#delete all of this user's saved runs (the Dashboard's "Clear all" button)
+@app.route("/api/runs", methods=["DELETE"])
+@login_required
+def clear_runs():
+    deleted = 0
+    folder = user_runs_dir(session["user_id"])
+    if folder.exists():
+        for path in folder.glob("*.json"):
+            path.unlink()
+            deleted += 1
+    return jsonify({"deleted": deleted})
+
+#the two mock event logs the Comparison report is built from
+@app.route("/api/eventlogs")
+@login_required
+def get_eventlogs():
+    return jsonify({
+        "scenario1": read_json(DATA_DIR / "eventlog.sample.json"),
+        "scenario2": read_json(DATA_DIR / "eventlog-b.sample.json"),
+    })
 
 #run a simulation and save it as data/user_data/<userID>/runs/<name>.json
 @app.route("/api/runs", methods=["POST"])
@@ -265,6 +315,8 @@ def create_run():
     if not name:
         abort(400, description="Run name is required.")
     file_name = run_file_name(name)
+    if run_slug(name) == SAMPLE_RUN:
+        abort(400, description="\"sample\" is reserved, choose another run name.")
 
     user_id = session["user_id"]
     scenario = load_scenario(user_id)
@@ -293,6 +345,8 @@ def create_run():
 @app.route("/api/runs/<path:name>")
 @login_required
 def get_run(name):
+    if run_slug(name) == SAMPLE_RUN:
+        return jsonify(sample_run(session["user_id"]))
     file_name = run_file_name(name)
     folder = user_runs_dir(session["user_id"])
     if not (folder / file_name).exists():
@@ -316,6 +370,7 @@ def simulate():
     check_scenario(scenario)
 
     #run the simulation using the engine
+    from engine.engine import run_night, ConfigError
     try:
         result = run_night(config, scenario, include_summary=True)
     except ConfigError as error:
