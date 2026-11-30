@@ -351,6 +351,9 @@ html:has(dialog[open]) {
    font-weight: 600;
    cursor: pointer;
 }
+#reset-layout {
+   margin-right: 12px;
+}
 .row-edit,
 .row-delete {
    padding: 0;
