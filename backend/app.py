@@ -8,7 +8,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, abort, session, redirect, send_from_directory
 from backend.errors import register_error_handlers
-from engine.engine import run_night, ConfigError
+# the engine is imported inside /api/simulate only, so the rest of the app
+# (which runs on mock data for now) still works if the engine cannot load
 
 load_dotenv()
 
@@ -184,17 +185,39 @@ def check_name(data, what):
         abort(400, description=what + " name is required.")
     data["name"] = data["name"].strip()
 
-#engine's answer for this config and scenario
+#MOCK DATA: the simulation engine is not finished yet, so every run uses
+#data/eventlog.sample.json as its result. When the engine is ready, swap back to:
+#    from engine.engine import run_night
+#    return run_night(config, scenario, include_summary=True)
 def run_engine(scenario, config):
-    return run_night(config, scenario, include_summary=True)
+    return read_json(DATA_DIR / "eventlog.sample.json")
+
+SAMPLE_RUN = "sample"  #reserved name: GET /api/runs/sample shows the mock run
+
+#a run built from the mock event log (SimReport.html with no ?run uses it)
+def sample_run(user_id):
+    result = read_json(DATA_DIR / "eventlog.sample.json")
+    return {
+        "name": "Sample run",
+        "ranAt": "",
+        "description": "",
+        "scenario": load_scenario(user_id),
+        "config": load_config(user_id),
+        "startClock": result["startClock"],
+        "rows": result["rows"],
+        "summary": result["summary"],
+    }
 
 #this user's saved runs: data/user_data/<userID>/runs/
 def user_runs_dir(user_id):
     return user_dir(user_id) / "runs"
 
 #Saves Name
+def run_slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
 def run_file_name(name):
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    slug = run_slug(name)
     if not slug:
         abort(400, description="Run name needs at least one letter or number.")
     return slug + ".json"
@@ -205,11 +228,27 @@ def run_file_name(name):
 def list_scenarios():
     return jsonify([load_scenario(session["user_id"])["name"]])
 
-#names of the saved configurations (only one for now)
+#the configurations the Run page can pick: every saved configuration,
+#or the sample configuration if this user has not saved any yet
+def run_configs(user_id):
+    configs = read_saved_configs(user_id)
+    if not configs:
+        configs = [load_config(user_id)]
+    return configs
+
+#names of the configurations the Run page lists, the current one first
 @app.route("/api/configs")
 @login_required
 def list_configs():
-    return jsonify([load_config(session["user_id"])["name"]])
+    user_id = session["user_id"]
+    names = [config["name"] for config in run_configs(user_id)]
+    current = load_config(user_id)["name"]
+    if current in names:
+        names.remove(current)
+        names.insert(0, current)
+    response = jsonify(names)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 #save this user's configuration as data/user_data/<userID>/config.json
 @app.route("/api/config", methods=["PUT"])
@@ -221,6 +260,97 @@ def save_config():
     write_json_atomic(user_dir(session["user_id"]) / "config.json", config)
     return jsonify({"name": config["name"]})
 
+#---------- Saved Configurations tab ----------
+#every saved configuration is kept as data/user_data/<userID>/configs/<name>.json,
+#so the list is still there after leaving the page or logging out
+
+def user_configs_dir(user_id):
+    return user_dir(user_id) / "configs"
+
+def config_file_name(name):
+    slug = run_slug(name)
+    if not slug:
+        abort(400, description="Configuration name needs at least one letter or number.")
+    return slug + ".json"
+
+#this user's saved configurations, oldest first (the order they were saved in)
+def read_saved_configs(user_id):
+    folder = user_configs_dir(user_id)
+    if not folder.exists():
+        #configs saved before this list existed: show the user's config.json
+        old_save = user_dir(user_id) / "config.json"
+        if old_save.exists():
+            config = read_json(old_save)
+            if isinstance(config.get("name"), str) and config["name"].strip():
+                write_json_atomic(folder / config_file_name(config["name"]), config)
+    configs = []
+    if folder.exists():
+        paths = sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime)
+        for path in paths:
+            try:
+                configs.append(read_json(path))
+            except (OSError, ValueError):
+                app.logger.warning("Skipping unreadable config file %s", path)
+    return configs
+
+@app.route("/api/saved-configs")
+@login_required
+def list_saved_configs():
+    response = jsonify(read_saved_configs(session["user_id"]))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+#add a new saved configuration, a name already in the list is refused
+@app.route("/api/saved-configs", methods=["POST"])
+@login_required
+def add_saved_config():
+    config = request.get_json(silent=True)
+    check_config(config)
+    check_name(config, "Configuration")
+    path = user_configs_dir(session["user_id"]) / config_file_name(config["name"])
+    if path.exists():
+        abort(409, description="That name is already used!")
+    write_json_atomic(path, config)
+    return jsonify({"name": config["name"]}), 201
+
+#change a saved configuration (Edit can rename it)
+@app.route("/api/saved-configs/<path:name>", methods=["PUT"])
+@login_required
+def update_saved_config(name):
+    config = request.get_json(silent=True)
+    check_config(config)
+    check_name(config, "Configuration")
+    folder = user_configs_dir(session["user_id"])
+    old_path = folder / config_file_name(name)
+    if not old_path.exists():
+        abort(404, description="Saved configuration not found.")
+    new_path = folder / config_file_name(config["name"])
+    if new_path != old_path and new_path.exists():
+        abort(409, description="That name is already used!")
+    saved_at = old_path.stat().st_mtime
+    write_json_atomic(new_path, config)
+    os.utime(new_path, (saved_at, saved_at))   #keep its place in the list
+    if new_path != old_path:
+        old_path.unlink()
+    return jsonify({"name": config["name"]})
+
+@app.route("/api/saved-configs/<path:name>", methods=["DELETE"])
+@login_required
+def delete_saved_config(name):
+    path = user_configs_dir(session["user_id"]) / config_file_name(name)
+    if not path.exists():
+        abort(404, description="Saved configuration not found.")
+    path.unlink()
+    return jsonify({"deleted": name})
+
+#the sample Orders (data/scenario.sample.json), the Enter Order page starts from it
+@app.route("/api/scenario/sample")
+@login_required
+def get_sample_scenario():
+    response = jsonify(read_json(DATA_DIR / "scenario.sample.json"))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 #save this user's Orders as data/user_data/<userID>/scenario.json
 @app.route("/api/scenario", methods=["PUT"])
 @login_required
@@ -230,6 +360,17 @@ def save_scenario():
     check_name(scenario, "Saved Orders")
     write_json_atomic(user_dir(session["user_id"]) / "scenario.json", scenario)
     return jsonify({"name": scenario["name"]})
+
+#delete this user's saved Orders (data/user_data/<userID>/scenario.json),
+#so the Run page goes back to the sample Orders
+@app.route("/api/scenario", methods=["DELETE"])
+@login_required
+def clear_scenario():
+    path = user_dir(session["user_id"]) / "scenario.json"
+    existed = path.exists()
+    if existed:
+        path.unlink()
+    return jsonify({"deleted": existed})
 
 #this user's saved runs, newest first, without the event log (the dashboard uses it)
 @app.route("/api/runs")
@@ -244,7 +385,13 @@ def list_runs():
             except (OSError, ValueError):
                 app.logger.warning("Skipping unreadable run file %s", path)
                 continue
-            item = {"name": run.get("name", path.stem), "ranAt": run.get("ranAt", "")}
+            item = {
+                "id": path.stem,
+                "name": run.get("name", path.stem),
+                "ranAt": run.get("ranAt", ""),
+                "orderName": (run.get("scenario") or {}).get("name", ""),
+                "configName": (run.get("config") or {}).get("name", ""),
+            }
             if run.get("description"):
                 item["description"] = run["description"]
             runs.append(item)
@@ -252,6 +399,27 @@ def list_runs():
     response = jsonify(runs)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+#delete all of this user's saved runs (the Dashboard's "Clear all" button)
+@app.route("/api/runs", methods=["DELETE"])
+@login_required
+def clear_runs():
+    deleted = 0
+    folder = user_runs_dir(session["user_id"])
+    if folder.exists():
+        for path in folder.glob("*.json"):
+            path.unlink()
+            deleted += 1
+    return jsonify({"deleted": deleted})
+
+#the two mock event logs the Comparison report is built from
+@app.route("/api/eventlogs")
+@login_required
+def get_eventlogs():
+    return jsonify({
+        "scenario1": read_json(DATA_DIR / "eventlog.sample.json"),
+        "scenario2": read_json(DATA_DIR / "eventlog-b.sample.json"),
+    })
 
 #run a simulation and save it as data/user_data/<userID>/runs/<name>.json
 @app.route("/api/runs", methods=["POST"])
@@ -265,13 +433,15 @@ def create_run():
     if not name:
         abort(400, description="Run name is required.")
     file_name = run_file_name(name)
+    if run_slug(name) == SAMPLE_RUN:
+        abort(400, description="\"sample\" is reserved, choose another run name.")
 
     user_id = session["user_id"]
     scenario = load_scenario(user_id)
     if scenario_name != scenario["name"]:
         abort(404, description="Saved Orders not found.")
-    config = load_config(user_id)
-    if config_name != config["name"]:
+    config = next((c for c in run_configs(user_id) if c.get("name") == config_name), None)
+    if config is None:
         abort(404, description="Configuration not found.")
 
     result = run_engine(scenario, config)
@@ -293,6 +463,8 @@ def create_run():
 @app.route("/api/runs/<path:name>")
 @login_required
 def get_run(name):
+    if run_slug(name) == SAMPLE_RUN:
+        return jsonify(sample_run(session["user_id"]))
     file_name = run_file_name(name)
     folder = user_runs_dir(session["user_id"])
     if not (folder / file_name).exists():
@@ -316,6 +488,7 @@ def simulate():
     check_scenario(scenario)
 
     #run the simulation using the engine
+    from engine.engine import run_night, ConfigError
     try:
         result = run_night(config, scenario, include_summary=True)
     except ConfigError as error:

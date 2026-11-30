@@ -795,6 +795,48 @@ saveForm.addEventListener("submit", async function (event) {
   saveDialog.close();
 });
 
+// ---------- clear all ----------
+//deletes scenario.json on the server and every saved input in this browser,
+//then starts again from data/scenario.sample.json
+const clearDialog = document.getElementById("clear-inputs-dialog");
+document.getElementById("clear-inputs").addEventListener("click", function () {
+  saveButtonError.textContent = "";
+  clearDialog.showModal();
+});
+document.getElementById("cancel-clear-inputs").addEventListener("click", function () {
+  clearDialog.close();
+});
+document.getElementById("confirm-clear-inputs").addEventListener("click", async function () {
+  let response;
+  try {
+    response = await fetch("/api/scenario", { method: "DELETE" });
+  } catch (e) {
+    response = null;
+  }
+  if (response !== null && response.status === 401) {
+    window.location.href = "login.html";
+    return;
+  }
+  if (response === null || response.ok === false) {
+    clearDialog.close();
+    saveButtonError.textContent = "Could not clear, try again!";
+    return;
+  }
+  try {
+    localStorage.removeItem(SAVED_KEY);
+    localStorage.removeItem(CURRENT_KEY);
+  } catch (e) {
+    //storage blocked, nothing was kept there
+  }
+  savedInputs = [];
+  currentIndex = null;
+  inputs = (await loadSampleInputs()) || newInputs();
+  keepCurrent();
+  showAll();
+  showSaved();
+  clearDialog.close();
+});
+
 //load saved inputs into every tab when picked from the header dropdown
 inputsPick.addEventListener("change", function () {
   currentIndex = Number(inputsPick.value);
@@ -829,6 +871,37 @@ function showAll() {
   showStock();
 }
 
+//true when the inputs have at least one order, staff row or stock row
+function hasInputs(data) {
+  if (!data || typeof data !== "object") {
+    return false;
+  }
+  const lists = [data.orders, data.staff, data.stock];
+  return lists.some(function (list) {
+    return Array.isArray(list) && list.length > 0;
+  });
+}
+
+//the sample inputs from flask (data/scenario.sample.json), null if it could not load
+async function loadSampleInputs() {
+  try {
+    const response = await fetch("/api/scenario/sample", { cache: "no-store" });
+    if (response.ok === false) {
+      return null;
+    }
+    const sample = await response.json();
+    //make sure every list is there so the tabs can show it
+    for (const field of ["orders", "staff", "equipment", "stock"]) {
+      if (!Array.isArray(sample[field])) {
+        sample[field] = [];
+      }
+    }
+    return sample;
+  } catch (e) {
+    return null;
+  }
+}
+
 //get the bakery config from flask, then fill the page
 async function start() {
   const response = await fetch("/api/config");
@@ -839,7 +912,12 @@ async function start() {
   }
   config = await response.json();
   savedInputs = readStorage(SAVED_KEY) || [];
-  inputs = readStorage(CURRENT_KEY) || newInputs();
+  inputs = readStorage(CURRENT_KEY);
+  //nothing being edited yet: start from data/scenario.sample.json
+  if (hasInputs(inputs) === false) {
+    inputs = (await loadSampleInputs()) || newInputs();
+    keepCurrent();
+  }
   showAll();
   showSaved();
 }

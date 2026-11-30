@@ -106,8 +106,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     appendRows($(bodyId), rows, columns, emptyText);
   }
 
+  // show the names of the runs picked on the Compare page (?s1=<id>&s2=<id>).
+  // The report data itself is the two mock event logs from /api/eventlogs.
+  async function showRunNames() {
+    const params = new URLSearchParams(window.location.search);
+    try {
+      const response = await fetch("/api/runs", { cache: "no-store" });
+      if (!response.ok) return;
+      const runs = await response.json();
+      ["1", "2"].forEach((number) => {
+        const run = runs.find((r) => r.id === params.get("s" + number));
+        if (run) $(`scenario-${number}-name`).textContent = run.name;
+      });
+    } catch {
+      // names are optional; the report still works without them
+    }
+  }
+  showRunNames();
+
   try {
     const response = await fetch("/api/eventlogs", { headers: { Accept: "application/json" } });
+    if (response.status === 401) {
+      window.location.href = "login.html";
+      return;
+    }
     if (!response.ok) throw new Error(`Unable to load event logs (${response.status}).`);
     const logs = await response.json();
     if (!logs.scenario1 || !logs.scenario2) throw new Error("The event log response is incomplete.");
