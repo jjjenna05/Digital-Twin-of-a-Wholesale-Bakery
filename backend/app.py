@@ -228,11 +228,27 @@ def run_file_name(name):
 def list_scenarios():
     return jsonify([load_scenario(session["user_id"])["name"]])
 
-#names of the saved configurations (only one for now)
+#the configurations the Run page can pick: every saved configuration,
+#or the sample configuration if this user has not saved any yet
+def run_configs(user_id):
+    configs = read_saved_configs(user_id)
+    if not configs:
+        configs = [load_config(user_id)]
+    return configs
+
+#names of the configurations the Run page lists, the current one first
 @app.route("/api/configs")
 @login_required
 def list_configs():
-    return jsonify([load_config(session["user_id"])["name"]])
+    user_id = session["user_id"]
+    names = [config["name"] for config in run_configs(user_id)]
+    current = load_config(user_id)["name"]
+    if current in names:
+        names.remove(current)
+        names.insert(0, current)
+    response = jsonify(names)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 #save this user's configuration as data/user_data/<userID>/config.json
 @app.route("/api/config", methods=["PUT"])
@@ -405,8 +421,8 @@ def create_run():
     scenario = load_scenario(user_id)
     if scenario_name != scenario["name"]:
         abort(404, description="Saved Orders not found.")
-    config = load_config(user_id)
-    if config_name != config["name"]:
+    config = next((c for c in run_configs(user_id) if c.get("name") == config_name), None)
+    if config is None:
         abort(404, description="Configuration not found.")
 
     result = run_engine(scenario, config)
