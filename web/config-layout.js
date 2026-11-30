@@ -29,6 +29,7 @@ const addLayoutButton = document.getElementById("add-layout");
 const layoutDialog = document.getElementById("layout-dialog");
 const layoutDialogHeader = document.getElementById("layout-dialog-header");
 const layoutDialogBody = document.getElementById("layout-dialog-body");
+const resetLayoutButton = document.getElementById("reset-layout");
 const cancelLayoutButton = document.getElementById("cancel-layout");
 
 //pixels for one tile, draw() sets it
@@ -556,6 +557,23 @@ addLayoutButton.addEventListener("click", function () {
   stopPlacing();
   showList();
   layoutDialog.showModal();
+});
+
+//put the floor back to the default: an empty floor, then every machine and work spot is placed again
+resetLayoutButton.addEventListener("click", function () {
+  if (!window.confirm("Reset the layout to the default? Your current arrangement will be lost.")) {
+    return;
+  }
+  config.layout = {
+    width: 24,
+    depth: 16,
+    tileSize: 1,
+    tileUnit: "ft",
+    nextId: 1,
+    pieces: []
+  };
+  layout = config.layout;
+  showLayoutTab();
 });
 
 //what one tile is in real life, only a label for people
