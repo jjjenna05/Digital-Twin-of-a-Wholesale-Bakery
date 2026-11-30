@@ -343,6 +343,14 @@ def delete_saved_config(name):
     path.unlink()
     return jsonify({"deleted": name})
 
+#the sample Orders (data/scenario.sample.json), the Enter Order page starts from it
+@app.route("/api/scenario/sample")
+@login_required
+def get_sample_scenario():
+    response = jsonify(read_json(DATA_DIR / "scenario.sample.json"))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 #save this user's Orders as data/user_data/<userID>/scenario.json
 @app.route("/api/scenario", methods=["PUT"])
 @login_required

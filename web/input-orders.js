@@ -829,6 +829,37 @@ function showAll() {
   showStock();
 }
 
+//true when the inputs have at least one order, staff row or stock row
+function hasInputs(data) {
+  if (!data || typeof data !== "object") {
+    return false;
+  }
+  const lists = [data.orders, data.staff, data.stock];
+  return lists.some(function (list) {
+    return Array.isArray(list) && list.length > 0;
+  });
+}
+
+//the sample inputs from flask (data/scenario.sample.json), null if it could not load
+async function loadSampleInputs() {
+  try {
+    const response = await fetch("/api/scenario/sample", { cache: "no-store" });
+    if (response.ok === false) {
+      return null;
+    }
+    const sample = await response.json();
+    //make sure every list is there so the tabs can show it
+    for (const field of ["orders", "staff", "equipment", "stock"]) {
+      if (!Array.isArray(sample[field])) {
+        sample[field] = [];
+      }
+    }
+    return sample;
+  } catch (e) {
+    return null;
+  }
+}
+
 //get the bakery config from flask, then fill the page
 async function start() {
   const response = await fetch("/api/config");
@@ -839,7 +870,12 @@ async function start() {
   }
   config = await response.json();
   savedInputs = readStorage(SAVED_KEY) || [];
-  inputs = readStorage(CURRENT_KEY) || newInputs();
+  inputs = readStorage(CURRENT_KEY);
+  //nothing being edited yet: start from data/scenario.sample.json
+  if (hasInputs(inputs) === false) {
+    inputs = (await loadSampleInputs()) || newInputs();
+    keepCurrent();
+  }
   showAll();
   showSaved();
 }
