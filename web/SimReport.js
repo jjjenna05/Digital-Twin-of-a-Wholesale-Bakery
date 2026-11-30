@@ -293,11 +293,8 @@ function showRun(run) {
 }
 
 async function loadRun() {
-  const runName = new URLSearchParams(window.location.search).get("run");
-  if (!runName) {
-    showMessage("No run selected. Run a simulation to see its results.", true);
-    return;
-  }
+  // with no ?run in the address, show the mock sample run (eventlog.sample.json)
+  const runName = new URLSearchParams(window.location.search).get("run") || "sample";
   document.getElementById("replayLink").href = "replay.html?run=" + encodeURIComponent(runName);
 
   try {

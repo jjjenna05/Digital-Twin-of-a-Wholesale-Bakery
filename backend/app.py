@@ -7,7 +7,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, abort, session, redirect, send_from_directory
 from backend.errors import register_error_handlers
-from engine.engine import run_night, ConfigError
+# the engine is imported inside /api/simulate only, so the rest of the app
+# (which runs on mock data for now) still works if the engine cannot load
 
 load_dotenv()
 
@@ -117,16 +118,37 @@ def load_scenario():
 def load_config():
     return read_json(DATA_DIR / "config.sample.json")
 
-#engine's answer for this config and scenario
+#MOCK DATA: the simulation engine is not finished yet, so every run uses
+#data/eventlog.sample.json as its result. When the engine is ready, swap back to:
+#    from engine.engine import run_night
+#    return run_night(config, scenario, include_summary=True)
 def run_engine(scenario, config):
-    return run_night(config, scenario, include_summary=True)
+    return read_json(DATA_DIR / "eventlog.sample.json")
+
+SAMPLE_RUN = "sample"  #reserved name: GET /api/runs/sample shows the mock run
+
+def run_slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 #Saves Name
 def run_file_name(name):
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    slug = run_slug(name)
     if not slug:
         abort(400, description="Run name needs at least one letter or number.")
     return slug + ".json"
+
+#a run built from the mock event log (SimReport.html with no ?run uses it)
+def sample_run():
+    result = read_json(DATA_DIR / "eventlog.sample.json")
+    return {
+        "name": "Sample run",
+        "ranAt": "",
+        "scenario": load_scenario(),
+        "config": load_config(),
+        "startClock": result["startClock"],
+        "rows": result["rows"],
+        "summary": result["summary"],
+    }
 
 #names of the saved Orders (only one for now)
 @app.route("/api/scenarios")
@@ -151,6 +173,8 @@ def create_run():
     if not name:
         abort(400, description="Run name is required.")
     file_name = run_file_name(name)
+    if run_slug(name) == SAMPLE_RUN:
+        abort(400, description="\"sample\" is reserved, choose another run name.")
 
     scenario = load_scenario()
     if scenario_name != scenario["name"]:
@@ -175,10 +199,44 @@ def create_run():
         json.dump(run, f, indent=2)
     return jsonify({"name": name, "file": file_name}), 201
 
+#list the saved runs, newest first (the Compare page uses it)
+@app.route("/api/runs")
+@login_required
+def list_runs():
+    runs = []
+    if RUNS_DIR.exists():
+        paths = sorted(RUNS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in paths:
+            try:
+                run = read_json(path)
+            except (OSError, ValueError):
+                continue  #skip a broken file instead of failing the whole list
+            runs.append({
+                "id": path.stem,
+                "name": run.get("name", path.stem),
+                "orderName": (run.get("scenario") or {}).get("name", ""),
+                "configName": (run.get("config") or {}).get("name", ""),
+                "ranAt": run.get("ranAt", ""),
+            })
+    response = jsonify(runs)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+#the two mock event logs the Comparison report is built from
+@app.route("/api/eventlogs")
+@login_required
+def get_eventlogs():
+    return jsonify({
+        "scenario1": read_json(DATA_DIR / "eventlog.sample.json"),
+        "scenario2": read_json(DATA_DIR / "eventlog-b.sample.json"),
+    })
+
 #send one saved run (the Results page uses it)
 @app.route("/api/runs/<path:name>")
 @login_required
 def get_run(name):
+    if run_slug(name) == SAMPLE_RUN:
+        return jsonify(sample_run())
     file_name = run_file_name(name)
     if not (RUNS_DIR / file_name).exists():
         abort(404, description="Run not found.")
@@ -226,6 +284,7 @@ def simulate():
             abort(400, description="Scenario field must be a string: " + field)
 
     #run the simulation using the engine
+    from engine.engine import run_night, ConfigError
     try:
         result = run_night(config, scenario, include_summary=True)
     except ConfigError as error:
