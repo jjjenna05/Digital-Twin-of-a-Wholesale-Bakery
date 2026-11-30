@@ -16,7 +16,6 @@ STATIC_DIR = Path(__file__).parent.parent / "web"
 DATA_DIR = Path(__file__).parent.parent / "data"
 USERS_FILE = DATA_DIR / "users.json"
 USER_DATA_DIR = DATA_DIR / "user_data"    # one folder per login: data/user_data/<userID>/
-RUNS_DIR = DATA_DIR / "runs"
 
 app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="")
 app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
@@ -189,6 +188,10 @@ def check_name(data, what):
 def run_engine(scenario, config):
     return run_night(config, scenario, include_summary=True)
 
+#this user's saved runs: data/user_data/<userID>/runs/
+def user_runs_dir(user_id):
+    return user_dir(user_id) / "runs"
+
 #Saves Name
 def run_file_name(name):
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
@@ -228,7 +231,29 @@ def save_scenario():
     write_json_atomic(user_dir(session["user_id"]) / "scenario.json", scenario)
     return jsonify({"name": scenario["name"]})
 
-#run a simulation and save it as data/runs/<name>.json
+#this user's saved runs, newest first, without the event log (the dashboard uses it)
+@app.route("/api/runs")
+@login_required
+def list_runs():
+    runs = []
+    folder = user_runs_dir(session["user_id"])
+    if folder.exists():
+        for path in folder.glob("*.json"):
+            try:
+                run = read_json(path)
+            except (OSError, ValueError):
+                app.logger.warning("Skipping unreadable run file %s", path)
+                continue
+            item = {"name": run.get("name", path.stem), "ranAt": run.get("ranAt", "")}
+            if run.get("description"):
+                item["description"] = run["description"]
+            runs.append(item)
+    runs.sort(key=lambda r: (r["ranAt"], r["name"]), reverse=True)
+    response = jsonify(runs)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+#run a simulation and save it as data/user_data/<userID>/runs/<name>.json
 @app.route("/api/runs", methods=["POST"])
 @login_required
 def create_run():
@@ -236,6 +261,7 @@ def create_run():
     name = str(data.get("name", "")).strip()
     scenario_name = str(data.get("scenario", "")).strip()
     config_name = str(data.get("config", "")).strip()
+    description = str(data.get("description") or "").strip()
     if not name:
         abort(400, description="Run name is required.")
     file_name = run_file_name(name)
@@ -252,6 +278,7 @@ def create_run():
     run = {
         "name": name,
         "ranAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "description": description,
         "scenario": scenario,
         "config": config,
         "startClock": result["startClock"],
@@ -259,17 +286,18 @@ def create_run():
         "summary": result["summary"],
     }
 
-    write_json_atomic(RUNS_DIR / file_name, run)   # same name replaces the old run
+    write_json_atomic(user_runs_dir(user_id) / file_name, run)   # same name replaces this user's old run
     return jsonify({"name": name, "file": file_name}), 201
 
-#send one saved run (the Results page uses it)
+#send one of this user's saved runs (the Results page uses it), another user's run is a 404
 @app.route("/api/runs/<path:name>")
 @login_required
 def get_run(name):
     file_name = run_file_name(name)
-    if not (RUNS_DIR / file_name).exists():
+    folder = user_runs_dir(session["user_id"])
+    if not (folder / file_name).exists():
         abort(404, description="Run not found.")
-    response = send_from_directory(RUNS_DIR, file_name)
+    response = send_from_directory(folder, file_name)
     response.headers["Cache-Control"] = "no-store"
     return response
 
