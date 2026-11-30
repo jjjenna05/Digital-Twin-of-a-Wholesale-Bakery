@@ -3,8 +3,8 @@
 // name and description so they can be reused for simulations later.
 // the data follows the same shape as data/scenario.sample.json
 
-//saved inputs and the inputs being edited are kept in the browser for now
-//(until flask has a route to save them)
+//saving also sends the inputs to flask (data/user_data/<userID>/scenario.json),
+//the list of saved inputs and the inputs being edited are kept in the browser
 const SAVED_KEY = "bakery.savedInputs";
 const CURRENT_KEY = "bakery.currentInputs";
 
@@ -27,6 +27,33 @@ function writeStorage(key, value) {
   } catch (e) {
     //storage blocked, keep working in memory
   }
+}
+
+//save to flask, returns an error message or null when saved
+async function saveToServer(url, data) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  } catch (e) {
+    return "Could not reach the server, try again!";
+  }
+  if (response.status === 401) {
+    window.location.href = "login.html";
+    return "Please log in again.";
+  }
+  if (response.ok === false) {
+    try {
+      const body = await response.json();
+      return body.error.message;
+    } catch (e) {
+      return "Could not save, try again!";
+    }
+  }
+  return null;
 }
 
 //keep the edited inputs so a refresh doesnt lose them
@@ -723,7 +750,7 @@ document.getElementById("cancel-save-inputs").addEventListener("click", function
   saveDialog.close();
 });
 
-saveForm.addEventListener("submit", function (event) {
+saveForm.addEventListener("submit", async function (event) {
   event.preventDefault();
   clearErrors(saveForm);
   const nameBox = saveForm.elements.name;
@@ -740,17 +767,28 @@ saveForm.addEventListener("submit", function (event) {
       return;
     }
   }
+  //later edits shouldnt change the saved one, use a copy
+  //edit only changes the name and description, not the saved inputs
+  let data;
   if (saveEditIndex === null) {
-    //later edits shouldnt change the saved one, use a copy
-    const data = structuredClone(inputs);
-    data.name = name;
+    data = structuredClone(inputs);
+  } else {
+    data = structuredClone(savedInputs[saveEditIndex].data);
+  }
+  data.name = name;
+  //keep the dialog open if flask could not save it
+  const error = await saveToServer("/api/scenario", data);
+  if (error !== null) {
+    showError("save-inputs-error", null, error);
+    return;
+  }
+  if (saveEditIndex === null) {
     savedInputs.push({ name: name, description: description, data: data });
     currentIndex = savedInputs.length - 1;
   } else {
-    //edit only changes the name and description, not the saved inputs
     savedInputs[saveEditIndex].name = name;
     savedInputs[saveEditIndex].description = description;
-    savedInputs[saveEditIndex].data.name = name;
+    savedInputs[saveEditIndex].data = data;
   }
   writeStorage(SAVED_KEY, savedInputs);
   showSaved();
