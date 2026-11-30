@@ -14,6 +14,7 @@ load_dotenv()
 STATIC_DIR = Path(__file__).parent.parent / "web"
 DATA_DIR = Path(__file__).parent.parent / "data"
 USERS_FILE = DATA_DIR / "users.json"
+USER_DATA_DIR = DATA_DIR / "user_data"    # one folder per login: data/user_data/<userID>/
 RUNS_DIR = DATA_DIR / "runs"
 
 app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="")
@@ -93,11 +94,13 @@ def me():
         abort(401, description="You must be logged in.")
     return jsonify({"user": {"userID": str(user["userID"]), "name": user["name"]}})
 
-#send config data to config page
+#send config data to config page (the user's own config, or the sample)
 @app.route("/api/config")
 @login_required
 def get_config():
-    return send_from_directory(DATA_DIR, "config.sample.json")
+    response = jsonify(load_config(session["user_id"]))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 
@@ -107,15 +110,31 @@ def read_json(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
-#saved Orders: scenario.json, or the sample if it does not exist yet
-def load_scenario():
-    path = DATA_DIR / "scenario.json"
-    if not path.exists():
-        path = DATA_DIR / "scenario.sample.json"
-    return read_json(path)
+#this login's own folder: data/user_data/<userID>/
+#only an 8-digit ID that is in users.json is accepted, so the path can never leave data/user_data.
+#reading never creates the folder; code that saves makes it (mkdir) the first time it writes.
+def user_dir(user_id):
+    user_id = str(user_id)
+    if not re.fullmatch(r"[0-9]{8}", user_id):
+        abort(400, description="Invalid user ID.")
+    if find_user(user_id) is None:
+        abort(401, description="Invalid user ID.")
+    return USER_DATA_DIR / user_id
 
-def load_config():
-    return read_json(DATA_DIR / "config.sample.json")
+#the user's own file if they saved one, otherwise the shared sample
+def user_file_or_sample(user_id, file_name, sample_name):
+    path = user_dir(user_id) / file_name
+    if not path.exists():
+        path = DATA_DIR / sample_name
+    return path
+
+#saved Orders: data/user_data/<userID>/scenario.json, or the sample if it does not exist yet
+def load_scenario(user_id):
+    return read_json(user_file_or_sample(user_id, "scenario.json", "scenario.sample.json"))
+
+#configuration: data/user_data/<userID>/config.json, or the sample if it does not exist yet
+def load_config(user_id):
+    return read_json(user_file_or_sample(user_id, "config.json", "config.sample.json"))
 
 #engine's answer for this config and scenario
 def run_engine(scenario, config):
@@ -132,13 +151,13 @@ def run_file_name(name):
 @app.route("/api/scenarios")
 @login_required
 def list_scenarios():
-    return jsonify([load_scenario()["name"]])
+    return jsonify([load_scenario(session["user_id"])["name"]])
 
 #names of the saved configurations (only one for now)
 @app.route("/api/configs")
 @login_required
 def list_configs():
-    return jsonify([load_config()["name"]])
+    return jsonify([load_config(session["user_id"])["name"]])
 
 #run a simulation and save it as data/runs/<name>.json
 @app.route("/api/runs", methods=["POST"])
@@ -152,10 +171,11 @@ def create_run():
         abort(400, description="Run name is required.")
     file_name = run_file_name(name)
 
-    scenario = load_scenario()
+    user_id = session["user_id"]
+    scenario = load_scenario(user_id)
     if scenario_name != scenario["name"]:
         abort(404, description="Saved Orders not found.")
-    config = load_config()
+    config = load_config(user_id)
     if config_name != config["name"]:
         abort(404, description="Configuration not found.")
 
