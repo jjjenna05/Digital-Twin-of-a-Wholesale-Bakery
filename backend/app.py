@@ -222,6 +222,17 @@ def list_runs():
     response.headers["Cache-Control"] = "no-store"
     return response
 
+#delete every saved run in data/runs (the Dashboard's "Clear all" button)
+@app.route("/api/runs", methods=["DELETE"])
+@login_required
+def clear_runs():
+    deleted = 0
+    if RUNS_DIR.exists():
+        for path in RUNS_DIR.glob("*.json"):
+            path.unlink()
+            deleted += 1
+    return jsonify({"deleted": deleted})
+
 #the two mock event logs the Comparison report is built from
 @app.route("/api/eventlogs")
 @login_required

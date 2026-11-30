@@ -32,10 +32,15 @@
             <a href="config.html" class="dashboardButton">Bakery Config</a>
         </div>
 
-        <section class="lastRun">
-            <h2>Last Run</h2>
-            <p>No simulation results available yet.</p>
+        <section class="lastRun" aria-labelledby="lastRunsTitle">
+            <div class="lastRunHead">
+                <h2 id="lastRunsTitle">Last Runs</h2>
+                <button type="button" id="clearRuns" class="clearRuns" hidden>Clear all</button>
+            </div>
+            <p id="lastRunsMessage">Loading saved simulations…</p>
+            <ul id="lastRunsList" class="lastRunsList" hidden></ul>
         </section>
     </main>
+    <script src="dashboard.js" defer></script>
 </body>
 </html>
