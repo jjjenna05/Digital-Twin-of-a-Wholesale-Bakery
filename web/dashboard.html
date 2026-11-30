@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="dashboard.css">
     <script src="nav.js" defer></script>
+    <script src="last-runs.js" defer></script>
 </head>
 <body>
     <nav class="navBar">
@@ -34,7 +35,9 @@
 
         <section class="lastRun">
             <h2>Last Run</h2>
-            <p>No simulation results available yet.</p>
+            <div id="lastRunContent" aria-live="polite">
+                <p class="lastRunMessage">Loading simulation results...</p>
+            </div>
         </section>
     </main>
 </body>
