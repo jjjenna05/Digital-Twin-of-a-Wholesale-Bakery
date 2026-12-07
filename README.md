@@ -82,7 +82,7 @@ event log --> 2D replay + finding report
 - Dependencies listed in `requirements.txt` (Flask, python-dotenv)
  
 ---
- 
+## Developer Instructions (subject to changes)
 ## Flask Backend Setup
  
 The backend uses Python and Flask to run a local web server. Flask also serves the front-end files in web/, so there is no separate front-end server.
@@ -140,7 +140,9 @@ Error response format:
   }
 }
 ```
- 
+## Deployment
+![in progress](https://img.shields.io/badge/status-in%20progress-5F6670?style=flat-square&labelColor=111214)
+
 ### Testing
 Run the error handler test from the project root:
 `python -m backend.test_errors`
