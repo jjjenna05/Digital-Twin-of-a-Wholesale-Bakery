@@ -25,7 +25,8 @@ Client: Sason Reza, Crazy Bakery
 Digital-Twin-of-a-Wholesale-Bakery/
 ├── backend/   app.py, errors.py, test_errors.py
 ├── engine/    engine.py
-├── data/      config, scenario, eventlog, eventlog-b (.sample.json), users.json, runs/
+├── data/      config(mock data), scenario(mock data), eventlog(mock data), eventlog-b (mock data),
+│              users.json,runs/
 ├── web/       one HTML/CSS/JS set per page:
 │              login, dashboard, run, SimReport, replay, compare, comparisonReport,
 │              input-orders, order-entry, orders, staffing, config (+ config-*.js tabs)
