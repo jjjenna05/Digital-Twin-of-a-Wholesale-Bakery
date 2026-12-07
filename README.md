@@ -6,7 +6,7 @@ A simulation engine runs the night minute by minute and reports:
 - how long each step took
 - how busy each worker and machine was
 
-The owner can watch a 2D replay of the night, save the run, change something (an extra packer, a bigger order), run it again, and compare the two results side by side. The bakery's machines, recipes, staff roles, and layout are set in a configuration instead of being hardcoded, so the model can change as the bakery does.
+The user can watch a 2D replay of the night, save the run, change something (an extra packer, a bigger order), run it again, and compare the two results side by side. The bakery's machines, recipes, staff roles, and layout are set in a configuration instead of being hardcoded, so the model can change as the bakery does.
 
 ## Team
 Developers: Jenna Jimenez · Nay Toe Aung · Dena Ahmadzai · Nazanin Panah · Jacky Low · Johnny Ly
@@ -43,9 +43,10 @@ Digital-Twin-of-a-Wholesale-Bakery/
 - Storage: JSON files
 
 ## Data
-The app stores its data as JSON files instead of a database. This diagram shows the planned shape of those files and how they relate.
+The app stores its data as JSON files instead of a database. Below shows the shape of those files and how they relate.
+
 config + scenario  ->  simulation engine (salabim)  ->  event log
-event log --> 2D replay + finding report
+event log --> 2D replay + finding report   
 2 saved runs (event logs) --> comparison report
 
 - **Config**: the bakery itself (machines, roles, recipe steps, units, layout).
@@ -124,10 +125,25 @@ The test intentionally raises an exception to verify the 500 error handler. An e
 The Flask development server is intended for local development and testing only.
 
 ## Timeline
-**GUI**
+We have completed the user interface and linked all pages to the appropriate route. The team will now be focusing on the simulation engine. Although the team has started coding the simulation engine we still have more to go. Once we have a solid foundation we will start testings simulations. As we write the simulation code and test simulations we will also be on the look out for bugs and be adding test files.
+
+**GUI - completed**
 - Mock data JSON: Sample JSON files (config, orders, saved runs) that stand in for the backend, so the pages can be built and tested before the real API exists. Each page loads its data through one function, so switching to the real routes later is a small change.
-- Dashboard: The home page after login. It shows the last saved runs, with links to each run's findings report, and buttons to the other pages: configuration, orders, run simulation, and compare.
+- Dashboard: The home page after login. It shows the last saved runs, with links to each run's findings report, and buttons to the other main features. These pages include configuration, orders, run simulation, and compare.
+<img width="1140" height="561" alt="dashboard" src="https://github.com/user-attachments/assets/d9a758fc-7234-47fb-8dc1-e596f8d22cfc" />
 - Configuration customization: Pages where the user edits the bakery's machines, staff roles, recipe steps, units, equipment, and layout, and saves named configurations to reuse.
-- Input scenario/orders: Pages for setting up one night: the orders (item, quantity, deadline), staff and shifts, available equipment, and stock already in progress. A setup can be saved and run again later.
+<img width="1153" height="717" alt="config page" src="https://github.com/user-attachments/assets/4fc978a9-cc2a-45f1-9737-f7a079160e9b" />
+- Input scenario/orders: Pages for setting up one night.Tthe orders (item, quantity, deadline), staff and shifts, available equipment, and stock. A setup can be saved and run again later.
+<img width="1085" height="696" alt="orders:scenario" src="https://github.com/user-attachments/assets/04923f09-55de-4523-9d7b-9a4689522971" />
 - Run simulation: The user picks a saved configuration and night setup, names the run, and starts it. The result is a 2D replay with a timeline and a findings report showing late orders, step times, and how busy each worker and machine was.
-Compare scenarios: The user picks two saved runs and sees their results side by side, such as before and after adding a packer, with the changes that made the biggest difference highlighted.
+<img width="1076" height="623" alt="simulationrun" src="https://github.com/user-attachments/assets/f8bb9e64-d4ba-45c1-8050-d91b8d066309" />
+<img width="1155" height="731" alt="findings report" src="https://github.com/user-attachments/assets/1ab67057-2fe2-4de5-80cb-868fcbf4c7bd" />
+<img width="1140" height="607" alt="2D Replay" src="https://github.com/user-attachments/assets/6cdc2a7b-4de0-4ea2-abd0-943f6b754f7f" />
+- Compare scenarios: The user picks two saved runs and sees their results side by side, such as before and after adding a packer, with the changes that made the biggest difference highlighted.
+<img width="1120" height="713" alt="comp" src="https://github.com/user-attachments/assets/137fe3f4-c094-4a4a-9750-60e3ca1ab88f" />
+<img width="1122" height="746" alt="compreport" src="https://github.com/user-attachments/assets/531aa72b-be7f-4895-8364-89b95165ced3" />
+
+**Simulation Engine + Testing - in progress**
+- Simulation Rules: the team takes turns writing and then coding the simulation. A member will write the rules on the figma while another member is coding and then once the code is completed the person writing on the figma will switch to writing the code. This is going to be the main focus of phase two.
+<img width="1003" height="499" alt="engine rules" src="https://github.com/user-attachments/assets/b166c981-cfdc-4645-afa7-96386cc98cca" />
+  
